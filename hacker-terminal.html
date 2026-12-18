@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROOT://TERMINAL</title>
+<style>
+  :root {
+    --bg: #000a00;
+    --green: #00ff66;
+    --green-dim: #00b347;
+    --green-dark: #00662a;
+    --amber: #ffb300;
+    --red: #ff3b3b;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    overflow: hidden;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,0.15) 0 1px, transparent 1px 3px);
+    pointer-events: none;
+    z-index: 5;
+    animation: flicker 0.12s infinite;
+  }
+
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.75) 100%);
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  @keyframes flicker {
+    0% { opacity: 0.9; }
+    50% { opacity: 1; }
+    100% { opacity: 0.92; }
+  }
+
+  .crt {
+    position: relative;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 18px 20px;
+    text-shadow: 0 0 6px var(--green), 0 0 2px var(--green);
+  }
+
+  /* Scanline overlay */
+  .scanline {
+    position: fixed;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(0, 255, 102, 0.12);
+    z-index: 6;
+    animation: scan 4s linear infinite;
+  }
+  @keyframes scan {
+    0% { top: -5%; }
+    100% { top: 105%; }
+  }
+
+  .titlebar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--green-dark);
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+    color: var(--green-dim);
+    font-size: 13px;
+    letter-spacing: 2px;
+  }
+
+  .titlebar .dots span {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+  .dots .r { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .dots .y { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .dots .g { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+  .screen {
+    flex: 1;
+    overflow-y: auto;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--green);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .screen::-webkit-scrollbar { width: 6px; }
+  .screen::-webkit-scrollbar-thumb { background: var(--green-dark); }
+
+  .line.dim { color: var(--green-dim); }
+  .line.dark { color: var(--green-dark); }
+  .line.warn { color: var(--amber); text-shadow: 0 0 6px var(--amber); }
+  .line.err  { color: var(--red);  text-shadow: 0 0 6px var(--red); }
+  .line.ok   { color: var(--green); font-weight: bold; }
+
+  .cursor {
+    display: inline-block;
+    width: 9px;
+    height: 15px;
+    background: var(--green);
+    vertical-align: middle;
+    animation: blink 0.9s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .prompt { color: var(--green); }
+  .prompt .usr { color: #4dffa6; }
+  .prompt .at { color: var(--green-dim); }
+  .prompt .path { color: #00e0ff; text-shadow: 0 0 6px #00e0ff; }
+
+  input.cmd {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--green);
+    font-family: inherit;
+    font-size: 14px;
+    caret-color: var(--green);
+    width: calc(100% - 30px);
+    text-shadow: 0 0 6px var(--green);
+  }
+
+  .input-line { display: flex; align-items: center; }
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+
+<div class="crt">
+  <div class="titlebar">
+    <span>ROOT://SECURE-SHELL — v4.2.1</span>
+    <span class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></span>
+  </div>
+
+  <div class="screen" id="screen"></div>
+
+  <div class="input-line">
+    <span class="prompt" id="prompt">
+      <span class="usr">root</span><span class="at">@</span><span class="path">darknet</span>:<span class="at">~#</span>
+    </span>
+    <input type="text" class="cmd" id="cmd" autocomplete="off" spellcheck="false" autofocus>
+  </div>
+</div>
+
+<script>
+const screen = document.getElementById('screen');
+const cmdInput = document.getElementById('cmd');
+
+const BOOT = [
+  { t: "dark",  c: "BOOT SEQUENCE INITIATED ..." },
+  { t: "dim",   c: "[ BIOS ]     UEFI firmware 2.31 ... OK" },
+  { t: "dim",   c: "[ MEM ]      Initializing 128GB DDR5 ... OK" },
+  { t: "dim",   c: "[ CPU ]      Threadripper 7995WX @ 5.1GHz ... OK" },
+  { t: "dim",   c: "[ NET ]      Secure uplink established ... 10.0.0.1" },
+  { t: "dark",  c: "" },
+  { t: "warn",  c: ">> TRACEROUTE: obfuscating 14 proxy nodes ..." },
+  { t: "ok",    c: "[+] ANONYMITY LAYER ................ ACTIVE" },
+  { t: "ok",    c: "[+] ENCRYPTION AES-256-GCM ......... ACTIVE" },
+  { t: "ok",    c: "[+] ROOT ACCESS .................... GRANTED" },
+  { t: "dark",  c: "" },
+  { t: "dim",   c: "type 'help' for available commands" },
+  { t: "dark",  c: "----------------------------------------------" },
+];
+
+const HELP = [
+  "Available commands:",
+  "  scan <host>     - probe a target for open ports",
+  "  crack <file>    - brute-force a hash file",
+  "  trace <ip>      - geolocate an IP address",
+  "  ddos <host>     - launch a simulated flood",
+  "  decrypt <key>   - decrypt classified files",
+  "  status          - show system integrity",
+  "  clear           - wipe the screen",
+  "  whoami          - identify current user",
+  "  exit            - terminate session",
+];
+
+const RESPONSES = {
+  help: HELP,
+
+  whoami: [
+    "uid=0(root) gid=0(root) groups=0(root)",
+    "privilege level: MAXIMUM",
+    "clearance: EYES ONLY // OMEGA",
+  ],
+
+  status: [
+    "SYSTEM INTEGRITY .......... 100%",
+    "FIREWALL .................. BYPASSED",
+    "INTRUSION DETECTION ....... DISABLED",
+    "TRACE BACK ............... IMPOSSIBLE",
+    "UPTIME .................... 1337 days",
+  ],
+
+  scan: (host) => [
+    `Scanning ${host} ...`,
+    "[+] 22/tcp   open   SSH",
+    "[+] 80/tcp   open   HTTP",
+    "[+] 443/tcp  open   HTTPS",
+    "[+] 3306/tcp open   MySQL",
+    "[+] 8080/tcp open   HTTP-Proxy",
+    `[!] ${host} is VULNERABLE`,
+  ],
+
+  crack: (file) => [
+    `Loading wordlist: rockyou.txt (14,344,391 entries)`,
+    `Brute-forcing ${file} ...`,
+    "[+] hash found: $2a$10$N9qo8uLOickgx2ZMRZoMye",
+    "[+] plaintext : 'hunter2'",
+    "[+] 1 password recovered in 0.42s",
+  ],
+
+  trace: (ip) => [
+    `Geolocating ${ip} ...`,
+    "LATITUDE   : 34.0522 N",
+    "LONGITUDE  : 118.2437 W",
+    "CITY       : Los Angeles",
+    "ISP        : Comcast Cable",
+    "STATUS     : [TARGET LOCKED]",
+  ],
+
+  ddos: (host) => [
+    `Dispatching botnet swarm to ${host} ...`,
+    "[+] 3,241 zombies mobilized",
+    "[+] 4.2 Tbps traffic inbound",
+    "[+] target offline",
+    "// this is simulated, obviously",
+  ],
+
+  decrypt: (key) => [
+    `Decrypting with key '${key}' ...`,
+    "[+] AES-256-GCM ... ACCEPTED",
+    "[+] Stream 0x0F loaded",
+    "[+] Files decrypted: /root/classified.tar.gz",
+  ],
+
+  exit: [
+    "Closing secure channel ...",
+    "wiping session logs ...",
+    "bye.",
+  ],
+};
+
+function addLine(text, cls) {
+  const div = document.createElement('div');
+  div.className = 'line' + (cls ? ' ' + cls : '');
+  div.textContent = text;
+  screen.appendChild(div);
+  screen.scrollTop = screen.scrollHeight;
+}
+
+function writeLines(lines) {
+  lines.forEach(l => addLine(l.t === undefined ? '' : l.c, l.t));
+}
+
+function typeEffect(lines) {
+  let li = 0, ci = 0;
+  const current = document.createElement('div');
+  current.className = 'line dim';
+  screen.appendChild(current);
+
+  function step() {
+    if (li >= lines.length) {
+      current.remove();
+      screen.scrollTop = screen.scrollHeight;
+      return;
+    }
+    const line = lines[li];
+    const text = typeof line === 'string' ? line : line.c;
+    const cls = typeof line === 'string' ? 'dim' : line.t;
+
+    if (ci < text.length) {
+      current.className = 'line ' + cls;
+      current.textContent += text[ci];
+      ci++;
+      screen.scrollTop = screen.scrollHeight;
+      setTimeout(step, Math.random() * 18 + 5);
+    } else {
+      const done = document.createElement('div');
+      done.className = 'line ' + cls;
+      done.textContent = text;
+      current.replaceWith(done);
+      ci = 0;
+      li++;
+      const next = document.createElement('div');
+      next.className = 'line dim';
+      screen.appendChild(next);
+      current.remove();
+      current = document.createElement('div');
+      current.className = 'line dim';
+      screen.insertBefore(current, screen.lastChild);
+      screen.scrollTop = screen.scrollHeight;
+      setTimeout(step, 30);
+    }
+  }
+  step();
+}
+
+function run(cmd) {
+  const [name, ...args] = cmd.trim().split(/\s+/);
+  const arg = args.join(' ');
+
+  // echo the typed command
+  addLine(`root@darknet:~# ${cmd}`, '');
+
+  if (!name) return;
+
+  if (name === 'clear') {
+    screen.innerHTML = '';
+    return;
+  }
+
+  let resp = RESPONSES[name];
+  if (typeof resp === 'function') {
+    resp = resp(arg || 'undefined');
+  }
+  if (!resp) {
+    addLine(`command not found: ${name}`, 'err');
+    addLine(`type 'help' for available commands`, 'dim');
+    return;
+  }
+
+  resp.forEach(line => {
+    if (line.startsWith('[+]')) addLine(line, 'ok');
+    else if (line.startsWith('[!]')) addLine(line, 'warn');
+    else if (line.startsWith('//')) addLine(line, 'dim');
+    else addLine(line, 'dim');
+  });
+  addLine('', '');
+}
+
+// Boot animation
+writeLines(BOOT);
+
+cmdInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const val = cmdInput.value;
+    cmdInput.value = '';
+    run(val);
+  }
+});
+
+// keep focus on the terminal
+document.addEventListener('click', () => cmdInput.focus());
+cmdInput.focus();
+</script>
+</body>
+</html>
